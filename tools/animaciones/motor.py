@@ -181,6 +181,23 @@ class Pose:
                 pb.keyframe_insert("location", frame=cuadro)
 
 
+class Rangos:
+    """Control de técnica: compara cada medida con su rango y corta la producción si alguna falla."""
+
+    def __init__(self):
+        self.fallas = []
+
+    def __call__(self, que, v, a, b):
+        ok = a <= v <= b
+        print(f"  {'ok ' if ok else 'MAL'} {que}: {v} (esperado {a} a {b})")
+        if not ok:
+            self.fallas.append(que)
+
+    def cerrar(self):
+        if self.fallas:
+            raise SystemExit("Técnica fuera de rango: " + ", ".join(self.fallas))
+
+
 # ---------- piezas para máquinas ----------
 def pieza(ob, mat, bisel=0.0, padre=None, nombre=None):
     ob.data.materials.clear()
@@ -357,6 +374,31 @@ def gimnasio(centro):
         o.rotation_euler = (c + Vector((0, 0, 0.1)) - o.location).to_track_quat("-Z", "Y").to_euler()
 
 
+def estudio(centro):
+    """Fondo liso para la figura anatómica: solo se guarda la sombra, y el color de fondo se pone al exportar."""
+    sc = bpy.context.scene
+    w = bpy.data.worlds.new("Estudio")
+    sc.world = w
+    w.use_nodes = True
+    w.node_tree.nodes["Background"].inputs[0].default_value = (1, 1, 1, 1)
+    w.node_tree.nodes["Background"].inputs[1].default_value = 0.30
+    bpy.ops.mesh.primitive_plane_add(size=14)
+    bpy.context.object.is_shadow_catcher = True
+    sc.render.film_transparent = True
+    c = Vector(centro)
+    for n, p, e, t in (
+        ("Principal", (-2.6, -2.3, 2.6), 100, 1.0),
+        ("Relleno", (2.6, -2.6, 1.4), 13, 2.2),
+        ("Contraluz", (2.0, 2.4, 2.4), 85, 1.2),
+        ("Contraluz 2", (-2.4, 2.2, 1.8), 45, 1.2),
+    ):
+        l = bpy.data.lights.new(n, "AREA")
+        l.energy, l.size = e, t
+        o = enlazar(bpy.data.objects.new(n, l))
+        o.location = c + Vector(p)
+        o.rotation_euler = (c - o.location).to_track_quat("-Z", "Y").to_euler()
+
+
 def camara(centro, giro, altura, ancho, dist=6.0, f=5.6):
     """giro: 0 = perfil exacto; positivo = se asoma por delante. ancho = metros visibles."""
     cam = enlazar(bpy.data.objects.new("Camara", bpy.data.cameras.new("Camara")))
@@ -365,9 +407,10 @@ def camara(centro, giro, altura, ancho, dist=6.0, f=5.6):
     cam.location = c + Vector((-math.cos(g) * dist, -math.sin(g) * dist, altura))
     cam.rotation_euler = (c - cam.location).to_track_quat("-Z", "Y").to_euler()
     cam.data.lens = 36 * dist / ancho
-    cam.data.dof.use_dof = True  # el muro queda apenas desenfocado, como en una foto
-    cam.data.dof.focus_distance = (c - cam.location).length
-    cam.data.dof.aperture_fstop = f
+    if f:  # el muro queda apenas desenfocado, como en una foto
+        cam.data.dof.use_dof = True
+        cam.data.dof.focus_distance = (c - cam.location).length
+        cam.data.dof.aperture_fstop = f
     bpy.context.scene.camera = cam
     return cam
 
@@ -389,3 +432,12 @@ def ajustes(ancho, alto, muestras, fps):
     sc.view_settings.exposure = 0.35
     sc.render.image_settings.file_format = "PNG"
     sc.render.image_settings.color_mode = "RGB"
+
+
+def ajustes_estudio():
+    """Colores limpios y fondo transparente, para la figura anatómica."""
+    sc = bpy.context.scene
+    sc.view_settings.view_transform = "Khronos PBR Neutral"
+    sc.view_settings.look = "None"
+    sc.view_settings.exposure = 0
+    sc.render.image_settings.color_mode = "RGBA"

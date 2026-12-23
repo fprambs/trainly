@@ -19,11 +19,25 @@ AQUI = Path(__file__).resolve().parent
 sys.path[:0] = [str(AQUI), str(AQUI / "ejercicios")]
 
 import bpy  # noqa: E402
+from PIL import Image  # noqa: E402
 
 import avatar  # noqa: E402
+import figura  # noqa: E402
 import motor  # noqa: E402
 
 ATLETA = ("Sports_Male_04", "m026", (0.535, 1.0, 1.15))  # avatar, textura y tono de la ropa (índigo Trainly)
+
+
+FONDO = "#F3F4F8"  # color liso detrás de la figura anatómica
+FONDO_OSCURO = "#30323B"
+
+
+def fondo(ruta, color, destino=None):
+    """Pone el color de fondo detrás de la figura y su sombra."""
+    im = Image.open(ruta).convert("RGBA")
+    base = Image.new("RGBA", im.size, color)
+    base.alpha_composite(im)
+    base.convert("RGB").save(destino or ruta)
 
 
 def ff(*a):
@@ -40,34 +54,55 @@ def main():
 
     ej = importlib.import_module(o.ejercicio)
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    nombre, tex, tono = ATLETA
-    pj = avatar.Avatar(avatar.descargar(nombre, tex, AQUI / ".cache"), tex, tono)
+    anatomico = getattr(ej, "ESTILO", "realista") == "anatomico"
+    if anatomico:
+        if o.borrador:
+            figura.LADO = 1536
+        pj = figura.Figura(figura.descargar(AQUI / ".cache"), ej.PRINCIPAL, ej.SECUNDARIO)
+    else:
+        nombre, tex, tono = ATLETA
+        pj = avatar.Avatar(avatar.descargar(nombre, tex, AQUI / ".cache"), tex, tono)
     maq = ej.maquina()
     medidas = ej.animar(pj, maq, solo=ej.GUIA if o.lamina else None)
     ej.revisar(medidas)
-    motor.gimnasio((0, 0, 0.6))
+    (motor.estudio if anatomico else motor.gimnasio)((0, 0, 0.6))
     motor.camara(**ej.CAMARA)
-    ancho, alto, muestras = (480, 360, 6) if o.borrador else (960, 720, 14)
+    ancho, alto, muestras = (480, 360, 6) if o.borrador else (960, 720, 16 if anatomico else 14)
     motor.ajustes(ancho, alto, muestras, ej.FPS)
+    if anatomico:
+        motor.ajustes_estudio()
 
     sc = bpy.context.scene
     n = len(ej.GUIA) if o.lamina else ej.CUADROS
     paso = 2 if o.borrador and not o.lamina else 1
     tmp = Path(tempfile.mkdtemp(prefix="trainly_"))
+    hechas = {}  # poses ya renderizadas: si el ejercicio marca la pose de cada cuadro, las repetidas se copian
     for k, f in enumerate(range(1, n + 1, paso)):
+        pose = medidas[f - 1].get("pose", f"cuadro {f}")
+        if pose in hechas and not o.lamina:
+            for pre in ("", "o") if anatomico else ("",):
+                shutil.copy(tmp / f"{pre}{hechas[pose]:04d}.png", tmp / f"{pre}{k:04d}.png")
+            continue
+        hechas[pose] = k
         sc.frame_set(f)
         sc.render.filepath = str(tmp / f"{k:04d}.png")
         bpy.ops.render.render(write_still=True)
+        if anatomico:
+            if not o.lamina:
+                fondo(sc.render.filepath, FONDO_OSCURO, tmp / f"o{k:04d}.png")
+            fondo(sc.render.filepath, FONDO)
         print(f"cuadro {f}/{n}", flush=True)
 
     o.salida.mkdir(parents=True, exist_ok=True)
     base = o.salida / (ej.NOMBRE + ("_borrador" if o.borrador else ""))
     ent = ["-framerate", ej.FPS / paso, "-i", tmp / "%04d.png"]
+    h264 = ["-c:v", "libx264", "-preset", "veryslow", "-crf", 23, "-pix_fmt", "yuv420p", "-movflags", "+faststart"]
     if o.lamina:
         ff(*ent, "-vf", f"tile=2x{(n + 1) // 2}", "-frames:v", 1, "-q:v", 2, f"{base}_fases.jpg")
     else:
-        ff(*ent, "-c:v", "libx264", "-preset", "veryslow", "-crf", 23, "-pix_fmt", "yuv420p", "-movflags", "+faststart",
-           f"{base}.mp4")  # fmt: skip
+        ff(*ent, *h264, f"{base}.mp4")
+        if anatomico:
+            ff("-framerate", ej.FPS / paso, "-i", tmp / "o%04d.png", *h264, f"{base}_oscuro.mp4")
         if not o.borrador:
             portada = tmp / f"{round(ej.PORTADA * ej.CUADROS):04d}.png"
             ff("-i", portada, "-q:v", 3, f"{base}.jpg")
