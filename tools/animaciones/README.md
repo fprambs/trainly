@@ -12,6 +12,7 @@ python3 producir.py remo_ergometro                 # final: .mp4, .jpg, .gif y .
 python3 producir.py remo_ergometro --lamina        # una imagen con las fases clave
 ```
 La primera vez descarga el avatar (unos 75 MB) a `.cache/`, que no se sube al repositorio.
+De `salida/` solo se suben el `.mp4` y el `.jpg`, que son los que usa la app; el `.gif` y el `.webp` se regeneran.
 
 ## Archivos
 | Archivo | Qué hace |

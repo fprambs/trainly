@@ -1,3 +1,5 @@
 .cache/
 salida/*_borrador*
 __pycache__/
+salida/*.gif
+salida/*.webp
